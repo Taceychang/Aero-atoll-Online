@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="zh-TW">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Aero Atoll（環礁空域）</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23071923'/%3E%3Cpolygon points='16,4 26,25 16,20 6,25' fill='%2356f2b2'/%3E%3C/svg%3E"
+    />
+    <script type="module" crossorigin src="./assets/index-g46gwgwz.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-2i4eX1jM.css">
+  </head>
+  <body>
+    <div id="app">
+      <!-- 原生高解析度硬體抗鋸齒 3D 場景畫布（1.0x + MSAA） -->
+      <canvas id="game-canvas"></canvas>
+
+      <!-- 第一人稱高解析度座艙框與三聯儀表顯示器獨立畫布 -->
+      <canvas id="cockpit-console-canvas" aria-hidden="true"></canvas>
+
+      <!-- 全螢幕高解析度單一武器準星、RWR 預警與全息 HUD 疊加層 -->
+      <canvas id="cockpit-hud-overlay" aria-hidden="true"></canvas>
+
+      <!-- 戰鬥中頂部狀態與選單導覽列 -->
+      <div id="top-bar">
+        <div class="top-left-group">
+          <div id="aircraft-name-tag" class="aircraft-tag">VF-16X〈蒼隼〉</div>
+          <div id="control-mode-tag" class="mode-tag">滑鼠準星引導</div>
+          <div id="top-parts-tag" class="parts-mini-tag">戰術零件 180</div>
+          <div id="perf-monitor" title="按 F3 開關即時效能監控">60 FPS · 16.7 ms</div>
+        </div>
+        <div class="top-right-group">
+          <button id="toggle-touch-mode-btn" class="top-action-btn" type="button">
+            觸控模式：關
+          </button>
+          <button id="camera-view-badge" type="button" title="點擊或按空白鍵切換視角">
+            視角 B · 第三人稱追尾
+          </button>
+          <button id="open-settings-quick-btn" class="top-action-btn" type="button">
+            按鍵與操控設定
+          </button>
+          <button id="open-pause-btn" class="top-action-btn" type="button">
+            暫停選單 (Esc)
+          </button>
+        </div>
+      </div>
+
+      <!-- 精英頭目血條橫幅（第 3 / 6 / 9 波〈海妖浮島中樞〉登場時顯示） -->
+      <div id="boss-hp-banner" aria-live="polite">
+        <div class="boss-header-row">
+          <span class="boss-eyebrow">精英頭目</span>
+          <span id="boss-hp-name" class="boss-name">〈海妖浮島中樞〉空中要塞</span>
+          <span id="boss-hp-val" class="boss-hp-num">540 / 540</span>
+        </div>
+        <div class="boss-hp-track">
+          <div id="boss-hp-fill" class="boss-hp-fill"></div>
+        </div>
+      </div>
+
+      <!-- 波次轉換與頭目警訊短暫橫幅 -->
+      <div id="wave-announce-banner">第 1 波 · 敵軍攔截編隊與防空陣地就位</div>
+
+      <!-- 作戰空域軟邊界警告橫幅 -->
+      <div id="airspace-warning-banner" role="alert">
+        <div class="warn-title">警告：即將脫離作戰空域，請立即返航</div>
+        <div id="airspace-warning-sub" class="warn-sub">
+          距離環礁核心已逾 2200 公尺，繼續外飛將啟動自動返航
+        </div>
+      </div>
+
+      <!-- 外部視角左下飛行狀態膠囊 -->
+      <div id="ext-telemetry-box">
+        <div class="tel-item">
+          <span class="tel-label">空速</span>
+          <span id="ext-speed-val" class="tel-val">350</span>
+        </div>
+        <div class="tel-item">
+          <span class="tel-label">海拔</span>
+          <span id="ext-alt-val" class="tel-val">240m</span>
+        </div>
+        <div class="tel-item">
+          <span class="tel-label">結構</span>
+          <div class="burner-track hull-track">
+            <div id="ext-hull-fill" class="hull-fill"></div>
+          </div>
+        </div>
+        <div class="tel-item burner-wrap">
+          <span class="tel-label">增推</span>
+          <div class="burner-track">
+            <div id="ext-burner-fill" class="burner-fill"></div>
+          </div>
+        </div>
+        <div class="tel-item">
+          <span id="ext-score-val" class="tel-score">波次 1 · 擊墜 0</span>
+        </div>
+      </div>
+
+      <!-- 右下角三重主武器與熱誘彈狀態列 -->
+      <div id="weapon-hud-strip">
+        <button id="wpn-card-AUTOCANNON" class="wpn-card active" type="button">
+          <span class="wpn-slot-num">1</span>
+          <div class="wpn-info">
+            <span class="wpn-title">〈疾電〉機砲</span>
+            <span id="wpn-ammo-AUTOCANNON" class="wpn-ammo">熱量 0%</span>
+          </div>
+        </button>
+        <button id="wpn-card-AAM" class="wpn-card" type="button">
+          <span class="wpn-slot-num">2</span>
+          <div class="wpn-info">
+            <span class="wpn-title">〈天鏑〉空對空飛彈</span>
+            <span id="wpn-ammo-AAM" class="wpn-ammo">6 / 6</span>
+          </div>
+        </button>
+        <button id="wpn-card-AGM" class="wpn-card" type="button">
+          <span class="wpn-slot-num">3</span>
+          <div class="wpn-info">
+            <span class="wpn-title">〈鎮岳〉空對地飛彈</span>
+            <span id="wpn-ammo-AGM" class="wpn-ammo">2 / 2</span>
+          </div>
+        </button>
+        <button id="flare-hud-card" class="wpn-card flare-card" type="button" title="施放熱誘彈反制飛彈鎖定">
+          <span id="flare-key-badge" class="wpn-slot-num flare-num">C</span>
+          <div class="wpn-info">
+            <span class="wpn-title">熱誘彈反制</span>
+            <span id="flare-ammo-val" class="wpn-ammo">6 / 6</span>
+          </div>
+        </button>
+      </div>
+
+      <!-- 視角 B 淡化清爽型圓形姿態環 -->
+      <div id="chase-roll-ring" aria-hidden="true">
+        <div id="chase-roll-rotor">
+          <div class="roll-triangle"></div>
+          <div class="roll-tick left"></div>
+          <div class="roll-tick right"></div>
+        </div>
+      </div>
+
+      <!-- 暫停選單覆蓋層 -->
+      <div id="pause-menu-overlay" class="modal-overlay">
+        <div class="menu-panel compact">
+          <div class="menu-eyebrow">戰術暫停</div>
+          <h2 class="menu-title-sm">作戰暫停選單</h2>
+          <div class="menu-btn-stack">
+            <button id="pause-resume-btn" class="primary-cta-btn" type="button">
+              繼續飛行作戰
+            </button>
+            <button id="pause-rtb-btn" class="secondary-cta-btn" type="button">
+              阻攔索返艦降落（RTB）並結算評級
+            </button>
+            <button id="pause-open-hangar-btn" class="secondary-cta-btn" type="button">
+              返回〈滄海號〉主機庫
+            </button>
+            <button id="pause-open-settings-btn" class="secondary-cta-btn" type="button">
+              按鍵與操控設定
+            </button>
+            <button id="pause-return-main-btn" class="ghost-cta-btn" type="button">
+              360° 機庫鑑賞大廳
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 視覺化「操控模式、機體選擇與自訂雙鍵位設定」視窗 -->
+      <div id="settings-modal-overlay" class="modal-overlay">
+        <div class="settings-window">
+          <div class="settings-header">
+            <div>
+              <h2>操控模式、機體與自訂按鍵設定</h2>
+              <p>支援鍵盤全按鍵、滑鼠左／右／中／側鍵 4／側鍵 5 與滾輪上下捲動雙欄位綁定</p>
+            </div>
+            <button id="settings-close-btn" class="icon-close-btn" type="button">✕ 關閉</button>
+          </div>
+
+          <div class="settings-scroll-body">
+            <section class="settings-section">
+              <h3>飛行操控模式</h3>
+              <div class="control-mode-grid">
+                <button id="mode-mouse-aim-btn" class="mode-option-btn selected" type="button">
+                  <div class="mode-opt-title">模式一（預設）：滑鼠準星引導模式</div>
+                  <div class="mode-opt-desc">
+                    滑鼠控制目標飛行準星，飛控自動計算最佳俯仰與壓坡度；W/S 控制油門加減速，A/D 強制翻滾並於放開後平滑回正。
+                  </div>
+                </button>
+                <button id="mode-classic-btn" class="mode-option-btn" type="button">
+                  <div class="mode-opt-title">模式二：經典鍵盤氣動模式</div>
+                  <div class="mode-opt-desc">
+                    W/S 直接控制機頭俯仰（拉升／俯衝），A/D 控制左右滾轉，Q/E 控制偏航，並搭配獨立油門加減速鍵。
+                  </div>
+                </button>
+              </div>
+              <div class="sensitivity-row">
+                <label for="mouse-sens-slider">滑鼠準星引導靈敏度</label>
+                <input
+                  id="mouse-sens-slider"
+                  type="range"
+                  min="0.4"
+                  max="2.4"
+                  step="0.1"
+                  value="1.0"
+                />
+                <span id="mouse-sens-val">1.0x</span>
+              </div>
+              <label class="audio-mute-row" style="margin-top:8px;">
+                <input id="walk-headbob-checkbox" type="checkbox" />
+                <span>航母步行鏡頭晃動（防暈眩預設關閉，開啟後上限 0.015m）</span>
+              </label>
+            </section>
+
+            <section class="settings-section">
+              <h3>音效與音量混音設定</h3>
+              <div class="audio-mixer-grid">
+                <div class="sensitivity-row">
+                  <label for="vol-master-slider">主音量</label>
+                  <input id="vol-master-slider" type="range" min="0" max="1" step="0.05" value="0.75" />
+                  <span id="vol-master-val">75%</span>
+                </div>
+                <div class="sensitivity-row">
+                  <label for="vol-sfx-slider">戰鬥與警示音效</label>
+                  <input id="vol-sfx-slider" type="range" min="0" max="1" step="0.05" value="0.85" />
+                  <span id="vol-sfx-val">85%</span>
+                </div>
+                <div class="sensitivity-row">
+                  <label for="vol-engine-slider">引擎與後燃器聲浪</label>
+                  <input id="vol-engine-slider" type="range" min="0" max="1" step="0.05" value="0.65" />
+                  <span id="vol-engine-val">65%</span>
+                </div>
+                <label class="audio-mute-row">
+                  <input id="audio-mute-checkbox" type="checkbox" />
+                  <span>全部音效靜音</span>
+                </label>
+                <label class="audio-mute-row">
+                  <input id="radio-subtitles-checkbox" type="checkbox" checked />
+                  <span>無線電字幕（右中面板顯示）</span>
+                </label>
+                <label class="audio-mute-row">
+                  <input id="radio-tts-checkbox" type="checkbox" checked />
+                  <span>無線電人聲（TTS，優先台灣繁中）</span>
+                </label>
+                <label class="audio-mute-row">
+                  <input id="radio-beep-checkbox" type="checkbox" checked />
+                  <span>無線電濾波開關嗶聲</span>
+                </label>
+              </div>
+            </section>
+
+            <section class="settings-section">
+              <h3>出擊機體快速切換</h3>
+              <div id="airframe-cards-container" class="airframe-grid"></div>
+            </section>
+
+            <section class="settings-section">
+              <div class="kb-table-head">
+                <span>功能項目</span>
+                <span>主鍵位（點擊偵測）</span>
+                <span>副鍵位（點擊偵測）</span>
+              </div>
+              <div id="keybind-rows-container" class="kb-rows"></div>
+            </section>
+          </div>
+
+          <div class="settings-footer">
+            <button id="settings-reset-btn" class="danger-outline-btn" type="button">
+              恢復原廠設定
+            </button>
+            <div id="settings-toast" class="settings-toast">設定已儲存</div>
+            <button id="settings-apply-btn" class="primary-apply-btn" type="button">
+              套用設定
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 按鍵衝突提示對話框 -->
+      <div id="conflict-dialog-overlay" class="modal-overlay high-z">
+        <div class="conflict-card">
+          <div class="conflict-badge">偵測到按鍵綁定衝突</div>
+          <p id="conflict-dialog-msg" class="conflict-msg">
+            按鍵衝突：此按鍵已綁定於【發射當前主選武器】
+          </p>
+          <div class="conflict-actions">
+            <button id="conflict-overwrite-btn" class="primary-apply-btn" type="button">
+              覆蓋原設定
+            </button>
+            <button id="conflict-keep-both-btn" class="secondary-cta-btn" type="button">
+              保留雙重觸發
+            </button>
+            <button id="conflict-cancel-btn" class="ghost-cta-btn" type="button">
+              取消
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 戰機墜毀結算與重新出擊／返回航母面板 -->
+      <div id="crash-modal">
+        <div class="crash-card">
+          <div class="crash-badge">任務結算</div>
+          <h2 class="crash-heading">戰機結構損毀墜落</h2>
+          <p id="crash-reason-text" class="crash-reason">大角度高速撞擊海面墜毀</p>
+          <p id="crash-dist-text" class="crash-dist">本次戰果：擊墜 0 目標</p>
+          <p id="crash-parts-text" class="crash-parts">本局獲得戰術零件：+0 點</p>
+          <div class="crash-btn-row">
+            <button id="resortie-btn" type="button">立即彈射出擊（R 鍵）</button>
+            <button id="crash-debrief-btn" class="secondary-cta-btn" type="button">
+              戰術評級結算
+            </button>
+            <button id="crash-hangar-btn" class="secondary-cta-btn" type="button">
+              返回〈滄海號〉主機庫
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 行動裝置多點觸控介面（直接滑動畫面調鏡頭引導＋左右拇指戰術鈕） -->
+      <div id="touch-hud-root" class="touch-hud-root">
+        <div id="touch-drag-reticle" class="touch-drag-reticle" aria-hidden="true"></div>
+        <div id="touch-swipe-hint" class="touch-swipe-hint">
+          滑動空白畫面直接移動準星與轉向 · 雙手同步按住開火／盯目標／高G急轉
+        </div>
+
+        <!-- 戰鬥模式觸控操作層 -->
+        <div id="touch-combat-layer" class="touch-layer">
+          <!-- 右上精簡快速戰術鈕 -->
+          <div class="touch-top-utils">
+            <button id="touch-btn-view" class="touch-btn touch-pill" type="button">視角</button>
+            <button id="touch-btn-radar" class="touch-btn touch-pill" type="button">雷達 1.5km</button>
+            <button id="touch-btn-wingman" class="touch-btn touch-pill" type="button">僚機</button>
+          </div>
+
+          <!-- 左下左手拇指區：油門加減速、後燃器與高 G 過失速急轉 -->
+          <div class="touch-left-cluster">
+            <div class="touch-boost-row">
+              <button id="touch-btn-ab" class="touch-btn touch-pad touch-ab" type="button">
+                <strong>後燃</strong>
+                <span>AB</span>
+              </button>
+              <button id="touch-btn-highg" class="touch-btn touch-pad touch-highg" type="button">
+                <strong>高G</strong>
+                <span>急轉</span>
+              </button>
+            </div>
+            <div class="touch-throttle-row">
+              <button id="touch-btn-thr-up" class="touch-btn touch-thr" type="button">▲ 加速</button>
+              <button id="touch-btn-thr-down" class="touch-btn touch-thr" type="button">▼ 煞車</button>
+            </div>
+          </div>
+
+          <!-- 右下右手拇指區：開火、長按盯目標、切目標、切武器與智慧誘餌反制 -->
+          <div class="touch-right-cluster">
+            <div class="touch-tactical-col">
+              <button id="touch-btn-padlock" class="touch-btn touch-pad touch-padlock" type="button">
+                <strong>盯目標</strong>
+                <span>長按</span>
+              </button>
+              <button id="touch-btn-target" class="touch-btn touch-pad touch-target" type="button">
+                <strong>切目標</strong>
+                <span>鎖定</span>
+              </button>
+            </div>
+            <div class="touch-weapon-col">
+              <button id="touch-btn-cm" class="touch-btn touch-pad touch-cm" type="button">
+                <strong>誘餌</strong>
+                <span id="touch-cm-sub">誘6 絲6</span>
+              </button>
+              <button id="touch-btn-weapon" class="touch-btn touch-pad touch-wpn" type="button">
+                <strong id="touch-wpn-label">機砲</strong>
+                <span id="touch-wpn-sub">0%熱</span>
+              </button>
+              <button id="touch-btn-fire" class="touch-btn touch-fire-main" type="button">
+                <strong>開火</strong>
+                <span>FIRE</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- CVN-07〈滄海號〉航母基地行動觸控層 -->
+        <div id="touch-carrier-layer" class="touch-layer">
+          <div class="touch-walk-pad" aria-label="航母行走方向控制">
+            <button id="touch-walk-up" class="touch-btn touch-dpad up" type="button">▲</button>
+            <div class="touch-dpad-mid">
+              <button id="touch-walk-left" class="touch-btn touch-dpad" type="button">◀</button>
+              <button id="touch-walk-down" class="touch-btn touch-dpad" type="button">▼</button>
+              <button id="touch-walk-right" class="touch-btn touch-dpad" type="button">▶</button>
+            </div>
+          </div>
+          <div class="touch-carrier-actions">
+            <button id="touch-carrier-interact" class="touch-btn touch-carrier-btn interact" type="button">
+              互動
+            </button>
+            <button id="touch-carrier-sortie" class="touch-btn touch-carrier-btn sortie" type="button">
+              立即空戰出擊 ▶
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 畫面正下方常駐半透明深色圓角膠囊操作提示列 -->
+      <div id="control-prompt-capsule"></div>
+    </div>
+
+  </body>
+</html>
